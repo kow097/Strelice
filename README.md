@@ -2,7 +2,7 @@
 
 Igra-slagalica: izvuci sve strelice s kocke. PWA, radi offline, bez ovisnosti.
 
-**Igraj:** https://kow097.github.io/Strelice/
+**Igraj:** https://KORISNIK.github.io/REPO/
 
 ## Pokretanje lokalno
     python3 -m http.server 8000

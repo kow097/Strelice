@@ -58,6 +58,7 @@ button{font:inherit;border:0;background:none;color:inherit;padding:0;cursor:poin
 @keyframes pop{0%{transform:scale(0) rotate(-40deg)}70%{transform:scale(1.25)}100%{transform:scale(1)}}
 .rew{background:rgba(120,130,170,.12);border-radius:14px;padding:10px 12px;margin:8px 0;font-size:14px;font-weight:700;text-align:left}
 .rew div{padding:2px 0}
+.card textarea{width:100%;border-radius:12px;border:1px solid var(--pillb);background:transparent;color:var(--txt);font:12px monospace;padding:8px;resize:none;user-select:text;-webkit-user-select:text;touch-action:auto}
 .coins{font-size:18px;font-weight:800;margin-bottom:2px}
 </style>
 </head>
@@ -121,7 +122,8 @@ const PRICE={hint:20,undo:25,ghost:40};
 const ICON={hint:'💡',undo:'↶',ghost:'👻'};
 const NAME={hint:'Savjet',undo:'Poništi',ghost:'Duh'};
 
-let S=loadSave();
+var hadSave=false,idbLock=false;
+let S=loadSave();idbLock=!hadSave;
 let T=THEMES.svijetla;
 let W=0,H=0,DPR=1,F=1,cx=0,cy=0,zoom=1;
 let Rb=[1,0,0,0,1,0,0,0,1],R=Rb;
@@ -135,12 +137,26 @@ function loadSave(){
   const d=defSave();
   try{
     const o=JSON.parse(localStorage.getItem('cubeaway_v2')||'null');
-    if(o){Object.assign(d,o);d.inv=Object.assign(defSave().inv,o.inv||{});d.daily=Object.assign(defSave().daily,o.daily||{})}
+    if(o){hadSave=true;Object.assign(d,o);d.inv=Object.assign(defSave().inv,o.inv||{});d.daily=Object.assign(defSave().daily,o.daily||{})}
     else{const l=parseInt(localStorage.getItem('cubeaway_level'));if(l>0){d.level=l;d.maxLevel=l}}
   }catch(e){}
   return d;
 }
-function save(){try{localStorage.setItem('cubeaway_v2',JSON.stringify(S))}catch(e){}}
+function save(){try{localStorage.setItem('cubeaway_v2',JSON.stringify(S))}catch(e){}if(!idbLock)idbPut()}
+function idb(cb,fail){try{const r=indexedDB.open('cubeaway',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>cb(r.result);r.onerror=()=>fail&&fail()}catch(e){fail&&fail()}}
+function idbPut(){idb(db=>{try{db.transaction('s','readwrite').objectStore('s').put(JSON.stringify(S),'save')}catch(e){}})}
+function idbRestore(){
+  const done=()=>{idbLock=false;idbPut()};
+  idb(db=>{try{const q=db.transaction('s').objectStore('s').get('save');q.onsuccess=()=>{if(q.result&&importSave(q.result,true))toast('Napredak vraćen',2500);done()};q.onerror=done}catch(e){done()}},done);
+}
+function importSave(str,silent){
+  try{
+    const o=JSON.parse(str);
+    if(!o||typeof o!=='object'||!(o.level>0))return false;
+    const d=defSave();Object.assign(d,o);d.inv=Object.assign(defSave().inv,o.inv||{});d.daily=Object.assign(defSave().daily,o.daily||{});
+    S=d;applyTheme();save();startLevel(S.level);return true;
+  }catch(e){return false}
+}
 
 function applyTheme(){
   T=THEMES[S.theme]||THEMES.svijetla;
@@ -701,8 +717,13 @@ function showMenu(){
   '<button class="btn alt" data-act="ach">🏆 Postignuća ('+Object.keys(S.ach).length+'/'+ACH.length+')</button>'+
   '<button class="btn alt" data-act="timed">⏱ Način na vrijeme: '+(S.timed?'UKLJ':'ISKLJ')+'</button>'+
   '<button class="btn alt" data-act="sound">🔊 Zvuk: '+(S.sound?'UKLJ':'ISKLJ')+'</button>'+
+  '<button class="btn alt" data-act="save">💾 Spremi / vrati napredak</button>'+
   '<button class="btn alt" data-act="redo">↻ Ponovi razinu</button>'+
   '<button class="btn alt" data-act="close">Zatvori</button>','menu');
+}
+function showSave(){
+  const code=btoa(unescape(encodeURIComponent(JSON.stringify(S))));
+  showModal('<h2>Spremi napredak</h2><p>Kopiraj kod i pošalji si ga (npr. u poruci). Kod zalijepi ovdje ako se napredak ikad izgubi.</p><textarea id="sc" rows="5">'+code+'</textarea><button class="btn" data-act="copy">Kopiraj kod</button><button class="btn alt" data-act="import">Uvezi kod iz okvira</button><button class="btn alt" data-act="menu">Natrag</button>','save');
 }
 function showAch(){
   showModal('<h2>Postignuća</h2>'+ACH.map(a=>'<div class="row"><div class="ic">'+(S.ach[a.id]?'🏆':'🔒')+'</div><div class="tx">'+a.n+'<small>'+a.d+' · +'+a.r+' 🪙</small></div></div>').join('')+'<button class="btn" data-act="menu">Natrag</button>','ach');
@@ -736,6 +757,16 @@ function act(a){
   else if(c==='daily')startDaily();
   else if(c==='menu')showMenu();
   else if(c==='ach')showAch();
+  else if(c==='save')showSave();
+  else if(c==='copy'){
+    const t=$('sc');t.select();
+    try{navigator.clipboard.writeText(t.value).then(()=>toast('Kod kopiran'),()=>{document.execCommand('copy');toast('Kod kopiran')})}catch(e){document.execCommand('copy');toast('Kod kopiran')}
+  }
+  else if(c==='import'){
+    let v=$('sc').value.trim(),ok=false;
+    try{ok=importSave(decodeURIComponent(escape(atob(v))))}catch(e){}
+    if(ok){closeModal();toast('Napredak uvezen',2500)}else toast('Kod nije valjan');
+  }
   else if(c==='timed'){S.timed=!S.timed;save();showMenu()}
   else if(c==='sound'){S.sound=!S.sound;save();showMenu()}
   else if(c==='buy'){
@@ -764,7 +795,11 @@ $('bMenu').onclick=()=>{if(!modalOpen)showMenu()};
 for(const id of ['prev','next','bHint','bUndo','bGhost','bShop','bMenu'])$(id).addEventListener('pointerdown',e=>e.stopPropagation());
 
 applyTheme();resize();
+if(!hadSave)idbRestore();
 startLevel(S.level);
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+addEventListener('pagehide',save);
 requestAnimationFrame(loop);
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
   addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
